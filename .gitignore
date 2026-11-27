@@ -51,3 +51,5 @@ s3.env.json
 **/.env.*
 !**/.env.example
 !s3.env.example.json
+/app.env.json
+/supabase/.temp/

@@ -7,6 +7,7 @@ import '../services/weight_unit_controller.dart';
 
 import 'complete_profile.dart';
 import 'app_shell.dart';
+import 'athlete_onboarding_screen.dart';
 
 //clase principal
 class LoginScreen extends StatefulWidget {
@@ -39,41 +40,53 @@ class _LoginScreenState extends State<LoginScreen> {
 
   final _auth = AuthService();
   bool _loading = false;
+  bool _redirecting = false;
 
   Future<void> _redirectAfterLogin(User user) async {
-    final profile = await _supabase
-        .from('profiles')
-        .select('full_name, is_coach')
-        .eq('id', user.id)
-        .maybeSingle();
+    if (_redirecting) return;
+    _redirecting = true;
+    try {
+      final profile = await _supabase
+          .from('profiles')
+          .select('full_name, is_coach, onboarding_required')
+          .eq('id', user.id)
+          .maybeSingle();
 
-    final bool tienePerfilCompleto =
-        profile != null &&
-        profile['full_name'] != null &&
-        profile['full_name'].toString().trim().isNotEmpty;
+      final bool tienePerfilCompleto =
+          profile != null &&
+          profile['full_name'] != null &&
+          profile['full_name'].toString().trim().isNotEmpty;
 
-    final bool isCoach = profile != null && profile['is_coach'] == true;
+      final bool isCoach = profile != null && profile['is_coach'] == true;
 
-    if (mounted) {
-      await context.read<WeightUnitController>().load();
+      if (mounted) {
+        await context.read<WeightUnitController>().load();
+      }
+
+      Widget pantallaDestino;
+
+      if (!tienePerfilCompleto) {
+        pantallaDestino = const CompleteProfile();
+      } else if (isCoach) {
+        pantallaDestino = const AppShell(isCoach: true);
+      } else if (profile['onboarding_required'] == true) {
+        pantallaDestino = const AthleteOnboardingScreen();
+      } else {
+        pantallaDestino = const AppShell(isCoach: false);
+      }
+
+      if (!mounted) return;
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => pantallaDestino),
+      );
+    } catch (error) {
+      debugPrint('Redirección tras login: $error');
+      _showError('No pudimos cargar tu perfil. Inténtalo de nuevo.');
+    } finally {
+      _redirecting = false;
     }
-
-    Widget pantallaDestino;
-
-    if (!tienePerfilCompleto) {
-      pantallaDestino = const CompleteProfile();
-    } else if (isCoach) {
-      pantallaDestino = const AppShell(isCoach: true);
-    } else {
-      pantallaDestino = const AppShell(isCoach: false);
-    }
-
-    if (!mounted) return;
-
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (context) => pantallaDestino),
-    );
   }
 
   Future<void> _login(Future<void> Function() fn) async {
@@ -109,44 +122,7 @@ class _LoginScreenState extends State<LoginScreen> {
       //mounted para que no colpase la carga si se cambia de pantalla
       if (mounted && response.user != null) {
         //-------------------si no esta completo el perfil lo manda a completar para ser coach o atleta
-        final profile = await _supabase
-            .from('profiles')
-            .select('full_name, is_coach')
-            .eq('id', response.user!.id)
-            .maybeSingle();
-        final bool tienePerfilCompleto =
-            profile != null &&
-            profile['full_name'] != null &&
-            profile['full_name'].toString().trim().isNotEmpty;
-        //-----------------------
-        //verificamos si es coach o no
-        final bool isCoach = profile != null && profile['is_coach'] == true;
-        if (!mounted) return;
-        await context.read<WeightUnitController>().load();
-        if (!mounted) return;
-        //para enseñar que si se inicio sesion
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('¡Sesión iniciada con éxito!'),
-            backgroundColor: Colors.green,
-          ),
-        );
-
-        Widget pantallaDestino;
-        //si no tiene perfil copmpleto lo manda a completar, si es coach lo manda al coach y si es atleta la manda a home osea del atleta
-        if (!tienePerfilCompleto) {
-          pantallaDestino = const CompleteProfile();
-        } else if (isCoach) {
-          pantallaDestino = const AppShell(isCoach: true);
-        } else {
-          pantallaDestino = const AppShell(isCoach: false);
-        }
-
-        //como en react se hace un navigator para cambiar la pantalla
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (context) => pantallaDestino),
-        );
+        await _redirectAfterLogin(response.user!);
       }
     } on AuthException catch (e) {
       _showError(e.message);

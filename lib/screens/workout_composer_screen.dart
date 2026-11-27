@@ -11,7 +11,11 @@ class WorkoutComposerScreen extends StatefulWidget {
   final String? workoutId;
   final String origin;
 
-  const WorkoutComposerScreen({super.key, this.workoutId, this.origin = 'manual'});
+  const WorkoutComposerScreen({
+    super.key,
+    this.workoutId,
+    this.origin = 'manual',
+  });
 
   @override
   State<WorkoutComposerScreen> createState() => _WorkoutComposerScreenState();
@@ -57,7 +61,12 @@ class _WorkoutComposerScreenState extends State<WorkoutComposerScreen> {
     final units = context.read<WeightUnitController>();
     final weight = double.tryParse(_weightController.text) ?? 0;
     final reps = int.tryParse(_repsController.text) ?? 0;
-    setState(() => _estimatedRm = PowerliftingUtils.calcular1RM(units.toKg(weight), reps));
+    setState(
+      () => _estimatedRm = PowerliftingUtils.calcular1RM(
+        units.toKg(weight),
+        reps,
+      ),
+    );
   }
 
   Future<void> _load() async {
@@ -80,7 +89,10 @@ class _WorkoutComposerScreenState extends State<WorkoutComposerScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('No se pudo cargar el entrenamiento: $e'), backgroundColor: Colors.redAccent),
+          SnackBar(
+            content: Text('No se pudo cargar el entrenamiento: $e'),
+            backgroundColor: Colors.redAccent,
+          ),
         );
       }
     } finally {
@@ -98,7 +110,10 @@ class _WorkoutComposerScreenState extends State<WorkoutComposerScreen> {
     final rpe = double.tryParse(_rpeController.text);
     if (weight == null || reps == null || weight <= 0 || reps <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ingresa peso y repeticiones'), backgroundColor: Colors.orange),
+        const SnackBar(
+          content: Text('Ingresa peso y repeticiones'),
+          backgroundColor: Colors.orange,
+        ),
       );
       return;
     }
@@ -126,7 +141,10 @@ class _WorkoutComposerScreenState extends State<WorkoutComposerScreen> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudo guardar la serie: $e'), backgroundColor: Colors.redAccent),
+        SnackBar(
+          content: Text('No se pudo guardar la serie: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
       );
     }
   }
@@ -140,9 +158,15 @@ class _WorkoutComposerScreenState extends State<WorkoutComposerScreen> {
         builder: (context) => RecordSetScreen(
           setId: set['id'].toString(),
           initialExercise: TrainingService.labelForLift(key),
-          initialWeightKg: (set['target_weight'] as num?)?.toDouble() ?? (set['weight'] as num?)?.toDouble(),
-          initialReps: (set['target_reps'] as num?)?.toInt() ?? (set['reps'] as num?)?.toInt(),
-          initialRpe: (set['target_rpe'] as num?)?.toDouble() ?? (set['rpe'] as num?)?.toDouble(),
+          initialWeightKg:
+              (set['target_weight'] as num?)?.toDouble() ??
+              (set['weight'] as num?)?.toDouble(),
+          initialReps:
+              (set['target_reps'] as num?)?.toInt() ??
+              (set['reps'] as num?)?.toInt(),
+          initialRpe:
+              (set['target_rpe'] as num?)?.toDouble() ??
+              (set['rpe'] as num?)?.toDouble(),
           returnAfterSave: true,
         ),
       ),
@@ -168,12 +192,21 @@ class _WorkoutComposerScreenState extends State<WorkoutComposerScreen> {
       appBar: AppBar(
         backgroundColor: const Color(0xFF180A0A),
         foregroundColor: Colors.white,
-        title: Text(_origin == 'coach' ? 'Rutina del coach' : _origin == 'ai' ? 'Rutina con IA' : 'Workout manual'),
+        title: Text(
+          _origin == 'coach'
+              ? 'Rutina del coach'
+              : _origin == 'ai'
+              ? 'Rutina con IA'
+              : 'Workout manual',
+        ),
         actions: [
           if (_origin == 'coach' && !finished && _workoutId != null)
             TextButton(
               onPressed: _skip,
-              child: const Text('Omitir', style: TextStyle(color: Colors.white70)),
+              child: const Text(
+                'Omitir',
+                style: TextStyle(color: Colors.white70),
+              ),
             ),
         ],
       ),
@@ -182,10 +215,15 @@ class _WorkoutComposerScreenState extends State<WorkoutComposerScreen> {
           : FloatingActionButton(
               backgroundColor: Colors.redAccent,
               onPressed: () => setState(() => _showForm = !_showForm),
-              child: Icon(_showForm ? Icons.close : Icons.add, color: Colors.white),
+              child: Icon(
+                _showForm ? Icons.close : Icons.add,
+                color: Colors.white,
+              ),
             ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(color: Colors.redAccent))
+          ? const Center(
+              child: CircularProgressIndicator(color: Colors.redAccent),
+            )
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
               children: [
@@ -217,13 +255,23 @@ class _WorkoutComposerScreenState extends State<WorkoutComposerScreen> {
               value: _exerciseId,
               dropdownColor: const Color(0xFF2C2C2C),
               style: const TextStyle(color: Colors.white),
-              decoration: const InputDecoration(labelText: 'Ejercicio', labelStyle: TextStyle(color: Colors.white54)),
+              decoration: const InputDecoration(
+                labelText: 'Ejercicio',
+                labelStyle: TextStyle(color: Colors.white54),
+              ),
               items: [
                 for (final exercise in _exercises)
-                  if (TrainingService.liftKey((exercise['name'] ?? '').toString()) != null)
+                  if (TrainingService.liftKey(
+                        (exercise['name'] ?? '').toString(),
+                      ) !=
+                      null)
                     DropdownMenuItem(
                       value: exercise['id'].toString(),
-                      child: Text(TrainingService.labelForLift(TrainingService.liftKey(exercise['name'].toString()))),
+                      child: Text(
+                        TrainingService.labelForLift(
+                          TrainingService.liftKey(exercise['name'].toString()),
+                        ),
+                      ),
                     ),
               ],
               onChanged: (value) => setState(() => _exerciseId = value),
@@ -231,7 +279,9 @@ class _WorkoutComposerScreenState extends State<WorkoutComposerScreen> {
             const SizedBox(height: 12),
             Row(
               children: [
-                Expanded(child: _field(_weightController, 'Peso (${units.suffix})')),
+                Expanded(
+                  child: _field(_weightController, 'Peso (${units.suffix})'),
+                ),
                 const SizedBox(width: 8),
                 Expanded(child: _field(_repsController, 'Reps', number: true)),
               ],
@@ -249,7 +299,10 @@ class _WorkoutComposerScreenState extends State<WorkoutComposerScreen> {
                     ),
                     child: Text(
                       _estimatedRm <= 0 ? '--' : units.format(_estimatedRm),
-                      style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                        color: Colors.redAccent,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ),
@@ -266,7 +319,11 @@ class _WorkoutComposerScreenState extends State<WorkoutComposerScreen> {
     );
   }
 
-  Widget _field(TextEditingController controller, String label, {bool number = false}) {
+  Widget _field(
+    TextEditingController controller,
+    String label, {
+    bool number = false,
+  }) {
     return TextField(
       controller: controller,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -282,7 +339,9 @@ class _WorkoutComposerScreenState extends State<WorkoutComposerScreen> {
     final name = (set['exercises']?['name'] ?? '').toString();
     final key = TrainingService.liftKey(name);
     final done = set['status'] == 'completed';
-    final weight = (set['target_weight'] as num?)?.toDouble() ?? (set['weight'] as num?)?.toDouble() ?? 0;
+    final weight =
+        (set['target_weight'] as num?)?.toDouble() ??
+        (set['weight'] as num?)?.toDouble();
     final reps = set['target_reps'] ?? set['reps'] ?? '-';
     final rpe = set['target_rpe'] ?? set['rpe'];
     return Card(
@@ -291,11 +350,22 @@ class _WorkoutComposerScreenState extends State<WorkoutComposerScreen> {
       child: ListTile(
         leading: ClipRRect(
           borderRadius: BorderRadius.circular(8),
-          child: Image.asset(TrainingService.imageForLift(key), width: 56, height: 56, fit: BoxFit.cover),
+          child: Image.asset(
+            TrainingService.imageForLift(key),
+            width: 56,
+            height: 56,
+            fit: BoxFit.cover,
+          ),
         ),
-        title: Text(TrainingService.labelForLift(key), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        title: Text(
+          TrainingService.labelForLift(key),
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
         subtitle: Text(
-          '${units.format(weight)} x $reps${rpe != null ? ' @ RPE $rpe' : ''}${done ? '\nFinalizada' : ''}',
+          '${weight == null ? 'Peso a definir' : units.format(weight)} x $reps${rpe != null ? ' @ RPE $rpe' : ''}${done ? '\nFinalizada' : ''}',
           style: TextStyle(color: done ? Colors.greenAccent : Colors.white54),
         ),
         trailing: done

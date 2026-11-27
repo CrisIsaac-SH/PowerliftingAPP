@@ -3,15 +3,15 @@ import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/weight_unit_controller.dart';
 import 'app_shell.dart';
+import 'athlete_onboarding_screen.dart';
 //importaciones de pantalla y componentes
 
 class CompleteProfile extends StatefulWidget {
   const CompleteProfile({super.key});
-//estado de pantalla
+  //estado de pantalla
   @override
   State<CompleteProfile> createState() => _CompleteProfileState();
 }
-
 
 class _CompleteProfileState extends State<CompleteProfile> {
   //ctipos de campo para completar el perfil que se creo recientemente
@@ -23,7 +23,7 @@ class _CompleteProfileState extends State<CompleteProfile> {
 
   bool _isLoading = false;
 
-//funcion para seleccionar fecha en calendario
+  //funcion para seleccionar fecha en calendario
   Future<void> _seleccionarFecha(BuildContext context) async {
     final DateTime? seleccionada = await showDatePicker(
       context: context,
@@ -40,7 +40,7 @@ class _CompleteProfileState extends State<CompleteProfile> {
               onSurface: Colors.white,
             ),
           ),
-          
+
           child: child!,
         );
       },
@@ -53,25 +53,27 @@ class _CompleteProfileState extends State<CompleteProfile> {
     }
   }
 
-
   //fucion para guardar losdatos en la db
   Future<void> _guardarDatos() async {
     //nombre completo y peso
     final nombre = _nombreController.text.trim();
     final pesoTexto = _pesoController.text.trim();
 
-//si estan vacios los manda a crear
-    if (nombre.isEmpty || pesoTexto.isEmpty || _fechaNacimiento == null || _genero == null) {
+    //si estan vacios los manda a crear
+    if (nombre.isEmpty ||
+        pesoTexto.isEmpty ||
+        _fechaNacimiento == null ||
+        _genero == null) {
       _mostrarError('Por favor, llena todos los campos');
       return;
     }
-//expresion regular para que soloa cepte letras y espacios jaja
+    //expresion regular para que soloa cepte letras y espacios jaja
     final regExpNombre = RegExp(r'^[a-zA-ZáéíóúÁÉÍÓÚñÑ\s]+$');
     if (!regExpNombre.hasMatch(nombre)) {
       _mostrarError('El nombre solo debe contener letras y espacios');
       return;
     }
-//validacion  de peso minimo y maximo con sentido
+    //validacion  de peso minimo y maximo con sentido
     final units = context.read<WeightUnitController>();
     final pesoIngresado = double.tryParse(pesoTexto);
     final peso = pesoIngresado == null ? null : units.toKg(pesoIngresado);
@@ -86,8 +88,13 @@ class _CompleteProfileState extends State<CompleteProfile> {
     //se guarda en la db de supabase
     try {
       final user = Supabase.instance.client.auth.currentUser;
-//si todo esta bien se guarda ee¿n la base de datos
+      //si todo esta bien se guarda ee¿n la base de datos
       if (user != null) {
+        final previous = await Supabase.instance.client
+            .from('profiles')
+            .select('onboarding_required')
+            .eq('id', user.id)
+            .maybeSingle();
         await Supabase.instance.client.from('profiles').upsert({
           'id': user.id,
           'email': user.email,
@@ -97,16 +104,22 @@ class _CompleteProfileState extends State<CompleteProfile> {
           'gender': _genero,
           'is_coach': _isCoach,
         });
-//si todo esta bien muestra mensaje y los manda al hpesoomescreen del atleta
+        //si todo esta bien muestra mensaje y los manda al hpesoomescreen del atleta
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('¡Perfil guardado con éxito!'), backgroundColor: Colors.green),
+            const SnackBar(
+              content: Text('¡Perfil guardado con éxito!'),
+              backgroundColor: Colors.green,
+            ),
           );
-        // Decidimos a qué pantalla mandarlo según lo que eligió
-        Widget siguientePantalla = AppShell(isCoach: _isCoach);
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (context) => siguientePantalla),
-        );
+          // Decidimos a qué pantalla mandarlo según lo que eligió
+          Widget siguientePantalla =
+              _isCoach || previous?['onboarding_required'] == false
+              ? AppShell(isCoach: _isCoach)
+              : const AthleteOnboardingScreen();
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(builder: (context) => siguientePantalla),
+          );
         }
       }
       //error si no se puede guardar en la db
@@ -118,13 +131,15 @@ class _CompleteProfileState extends State<CompleteProfile> {
       if (mounted) setState(() => _isLoading = false);
     }
   }
-//funcion para mostrar error en pantalla
+
+  //funcion para mostrar error en pantalla
   void _mostrarError(String mensaje) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(mensaje), backgroundColor: Colors.redAccent),
     );
   }
-//limpieza de datos se sie cierra la pantalla
+
+  //limpieza de datos se sie cierra la pantalla
   @override
   void dispose() {
     _nombreController.dispose();
@@ -151,7 +166,7 @@ class _CompleteProfileState extends State<CompleteProfile> {
     );
   }
 
-//estilos de la pantalla de completar perfil
+  //estilos de la pantalla de completar perfil
   @override
   Widget build(BuildContext context) {
     final units = context.watch<WeightUnitController>();
@@ -172,33 +187,38 @@ class _CompleteProfileState extends State<CompleteProfile> {
               const Text(
                 'CUÉNTANOS SOBRE TI',
                 style: TextStyle(
-                  fontSize: 20, 
-                  fontWeight: FontWeight.bold, 
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
                   color: Colors.white,
                   letterSpacing: 1.5,
                 ),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 30),
-              
+
               TextField(
                 controller: _nombreController,
                 style: const TextStyle(color: Colors.white),
                 decoration: _customDecoration('Nombre Completo', Icons.person),
               ),
               const SizedBox(height: 20),
-              
+
               InkWell(
                 onTap: () => _seleccionarFecha(context),
                 borderRadius: BorderRadius.circular(8),
                 child: InputDecorator(
-                  decoration: _customDecoration('Fecha de Nacimiento', Icons.calendar_today),
+                  decoration: _customDecoration(
+                    'Fecha de Nacimiento',
+                    Icons.calendar_today,
+                  ),
                   child: Text(
                     _fechaNacimiento == null
                         ? 'Toca para seleccionar'
                         : '${_fechaNacimiento!.day}/${_fechaNacimiento!.month}/${_fechaNacimiento!.year}',
                     style: TextStyle(
-                      color: _fechaNacimiento == null ? Colors.white54 : Colors.white,
+                      color: _fechaNacimiento == null
+                          ? Colors.white54
+                          : Colors.white,
                       fontSize: 16,
                     ),
                   ),
@@ -221,12 +241,17 @@ class _CompleteProfileState extends State<CompleteProfile> {
                 },
               ),
               const SizedBox(height: 20),
-              
+
               TextField(
                 controller: _pesoController,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 style: const TextStyle(color: Colors.white),
-                decoration: _customDecoration('Peso corporal actual (${units.suffix})', Icons.monitor_weight),
+                decoration: _customDecoration(
+                  'Peso corporal actual (${units.suffix})',
+                  Icons.monitor_weight,
+                ),
               ),
               const SizedBox(height: 30),
 
@@ -237,8 +262,17 @@ class _CompleteProfileState extends State<CompleteProfile> {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: SwitchListTile(
-                  title: const Text('¿Eres entrenador (Coach)?', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                  subtitle: const Text('Activa esto si preparas a otros atletas.', style: TextStyle(color: Colors.white54)),
+                  title: const Text(
+                    '¿Eres entrenador (Coach)?',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Activa esto si preparas a otros atletas.',
+                    style: TextStyle(color: Colors.white54),
+                  ),
                   value: _isCoach,
                   activeColor: Colors.redAccent,
                   activeTrackColor: Colors.red.withOpacity(0.4),
@@ -258,13 +292,20 @@ class _CompleteProfileState extends State<CompleteProfile> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color.fromARGB(255, 76, 1, 1),
                   padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
                 ),
-                child: _isLoading 
+                child: _isLoading
                     ? const CircularProgressIndicator(color: Colors.white)
                     : const Text(
-                        'GUARDAR PERFIL', 
-                        style: TextStyle(fontSize: 16, color: Colors.white, fontWeight: FontWeight.bold, letterSpacing: 1.5),
+                        'GUARDAR PERFIL',
+                        style: TextStyle(
+                          fontSize: 16,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 1.5,
+                        ),
                       ),
               ),
             ],

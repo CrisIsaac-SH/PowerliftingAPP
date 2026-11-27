@@ -1,167 +1,176 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../services/training_service.dart';
+import '../services/weight_unit_controller.dart';
 import 'workout_composer_screen.dart';
 import 'workout_detail_screen.dart';
 
 class WorkoutScreen extends StatefulWidget {
   const WorkoutScreen({super.key});
-
   @override
   State<WorkoutScreen> createState() => _WorkoutScreenState();
 }
 
 class _WorkoutScreenState extends State<WorkoutScreen> {
-  List<Map<String, dynamic>> _plannedWorkouts = [];
-  List<Map<String, dynamic>> _completedWorkouts = [];
-  bool _isLoading = true;
-  final _userId = Supabase.instance.client.auth.currentUser?.id;
+  final _service = TrainingService();
+  List<Map<String, dynamic>> _programs = [];
+  List<Map<String, dynamic>> _workouts = [];
+  bool _loading = true;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _fetchWorkouts();
+    _load();
   }
 
-  Future<void> _fetchWorkouts() async {
-    if (_userId == null) return;
-
+  Future<void> _load() async {
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId == null) return;
+    if (mounted) setState(() => _loading = true);
     try {
-      final response = await Supabase.instance.client
+      final programs = await _service.programsFor(userId);
+      final workouts = await Supabase.instance.client
           .from('workouts')
-          .select()
-          .eq('user_id', _userId!)
-          .order('created_at', ascending: false);
-
-      final allWorkouts = List<Map<String, dynamic>>.from(response);
-
-      setState(() {
-        _plannedWorkouts = allWorkouts.where((w) => w['status'] == 'planned').toList();
-        _completedWorkouts = allWorkouts.where((w) => w['status'] != 'planned').toList();
-        _isLoading = false;
-      });
-    } catch (e) {
+          .select(
+            'id, date, status, origin, program_id, day_label, sets(id, status, target_weight, target_reps, target_rpe, weight, reps, exercises(name))',
+          )
+          .eq('user_id', userId)
+          .order('date', ascending: false);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al cargar workouts: $e')),
-        );
-        setState(() => _isLoading = false);
+        setState(() {
+          _programs = programs;
+          _workouts = List<Map<String, dynamic>>.from(workouts);
+          _error = null;
+        });
       }
+    } catch (error) {
+      debugPrint('Mis entrenamientos: $error');
+      if (mounted) {
+        setState(
+          () => _error =
+              'No pudimos cargar tus entrenamientos. Desliza para reintentar.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
-  Future<void> _crearWorkoutEspontaneo() async {
-    if (mounted) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => const WorkoutComposerScreen(),
+  Future<void> _open(
+    String id, {
+    bool completed = false,
+    String date = '',
+  }) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => completed
+            ? WorkoutDetailScreen(workoutId: id, date: date)
+            : WorkoutComposerScreen(workoutId: id),
+      ),
+    );
+    await _load();
+  }
+
+  Widget _session(Map<String, dynamic> workout, WeightUnitController units) {
+    final sets = List<Map<String, dynamic>>.from(workout['sets'] ?? []);
+    final date = workout['date']?.toString() ?? 'Sin fecha';
+    final completed = workout['status'] == 'completed';
+    return Card(
+      color: const Color(0xFF252525),
+      child: ListTile(
+        title: Text(
+          '${workout['day_label'] ?? date} · $date',
+          style: const TextStyle(color: Colors.white),
         ),
-      ).then((_) => _fetchWorkouts());
-    }
-  }
-
-  Future<void> _iniciarWorkoutPlanificado(Map<String, dynamic> workout) async {
-    await Supabase.instance.client.from('workouts').update({
-      'status': 'in_progress',
-    }).eq('id', workout['id']);
-
-    if (mounted) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => WorkoutComposerScreen(workoutId: workout['id'].toString()),
+        subtitle: Text(
+          sets.isEmpty
+              ? 'Aún no hay series'
+              : sets
+                    .map(
+                      (set) =>
+                          '${set['exercises']?['name'] ?? 'Ejercicio'} · ${set['target_weight'] == null ? 'Peso a definir' : units.formatStored(set['target_weight'])} × ${set['target_reps'] ?? set['reps'] ?? '—'} ${set['status'] == 'completed' ? '✓' : ''}',
+                    )
+                    .join('\n'),
+          style: const TextStyle(color: Colors.white70),
         ),
-      ).then((_) => _fetchWorkouts());
-    }
-  }
-
-  Future<void> _eliminarWorkout(String id) async {
-    await Supabase.instance.client.from('workouts').delete().eq('id', id);
-    _fetchWorkouts();
-  }
-
-  Widget _buildWorkoutList(List<Map<String, dynamic>> workouts, bool isPlannedView) {
-    if (workouts.isEmpty) {
-      return Center(
-        child: Text(
-          isPlannedView ? 'No tienes bloques asignados.' : 'No hay historial aún.',
-          style: const TextStyle(color: Colors.white54, fontSize: 16),
+        trailing: Icon(
+          completed ? Icons.check_circle : Icons.chevron_right,
+          color: Colors.redAccent,
         ),
-      );
+        onTap: () =>
+            _open('${workout['id']}', completed: completed, date: date),
+      ),
+    );
+  }
+
+  Widget _coachPlans(WeightUnitController units) {
+    final legacy = _workouts
+        .where((w) => w['origin'] == 'coach' && w['program_id'] == null)
+        .toList();
+    if (_programs.isEmpty && legacy.isEmpty) {
+      return const Center(child: Text('Tu coach aún no ha asignado un plan.'));
     }
-
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      itemCount: workouts.length,
-      itemBuilder: (context, index) {
-        final workout = workouts[index];
-        final dateStr = workout['date'] != null 
-            ? workout['date'].toString().split('T')[0]
-            : 'Sin fecha';
-        
-        final title = isPlannedView 
-            ? 'Bloque: ${workout['day_label'] ?? 'Día Sugerido'}'
-            : 'Entrenamiento: $dateStr';
-
-        return Card(
-          color: const Color(0xFF252525),
-          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-          child: ListTile(
-            title: Text(
-              title,
-              style: TextStyle(
-                color: isPlannedView ? Colors.cyanAccent : Colors.white,
-                fontWeight: FontWeight.bold,
+    return RefreshIndicator(
+      onRefresh: _load,
+      color: Colors.redAccent,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          for (final program in _programs)
+            Card(
+              color: const Color(0xFF252525),
+              child: ExpansionTile(
+                title: Text(
+                  '${program['name']}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: Text(
+                  '${program['start_date']} – ${program['end_date']} · ${program['status']}',
+                ),
+                children: [
+                  if ((program['coach_notes']?.toString() ?? '').isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text('Objetivo: ${program['coach_notes']}'),
+                    ),
+                  for (final workout in _workouts.where(
+                    (w) => '${w['program_id']}' == '${program['id']}',
+                  ))
+                    _session(workout, units),
+                ],
               ),
             ),
-            subtitle: Text(
-              isPlannedView ? 'Toca para iniciar este bloque hoy' : 'Completado',
-              style: const TextStyle(color: Colors.white54),
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (!isPlannedView)
-                  IconButton(
-                    icon: const Icon(Icons.remove_red_eye, color: Colors.blueAccent),
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => WorkoutDetailScreen(
-                            workoutId: workout['id'],
-                            date: dateStr,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                IconButton(
-                  icon: const Icon(Icons.delete, color: Colors.redAccent),
-                  onPressed: () => _eliminarWorkout(workout['id']),
-                ),
-              ],
-            ),
-            onTap: () {
-              if (isPlannedView) {
-                _iniciarWorkoutPlanificado(workout);
-              } else {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => WorkoutComposerScreen(workoutId: workout['id'].toString()),
-                  ),
-                ).then((_) => _fetchWorkouts());
-              }
-            },
-          ),
-        );
-      },
+          for (final workout in legacy) _session(workout, units),
+        ],
+      ),
+    );
+  }
+
+  Widget _history(WeightUnitController units) {
+    final done = _workouts.where((w) => w['status'] == 'completed').toList();
+    if (done.isEmpty) {
+      return const Center(
+        child: Text('Todavía no hay entrenamientos completados.'),
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: _load,
+      color: Colors.redAccent,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [for (final workout in done) _session(workout, units)],
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final units = context.watch<WeightUnitController>();
     return DefaultTabController(
       length: 2,
       child: Scaffold(
@@ -169,30 +178,32 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
         appBar: AppBar(
           title: const Text('Entrenamientos'),
           backgroundColor: const Color(0xFF180A0A),
-          foregroundColor: Colors.white,
           bottom: const TabBar(
-            indicatorColor: Colors.redAccent,
-            labelColor: Colors.white,
-            unselectedLabelColor: Colors.white54,
             tabs: [
-              Tab(text: 'Plan del Coach', icon: Icon(Icons.assignment)),
-              Tab(text: 'Historial', icon: Icon(Icons.history)),
+              Tab(icon: Icon(Icons.assignment), text: 'Plan del Coach'),
+              Tab(icon: Icon(Icons.history), text: 'Historial'),
             ],
           ),
         ),
-        body: _isLoading
-            ? const Center(child: CircularProgressIndicator(color: Colors.redAccent))
-            : TabBarView(
-                children: [
-                  _buildWorkoutList(_plannedWorkouts, true),
-                  _buildWorkoutList(_completedWorkouts, false),
-                ],
-              ),
+        body: _loading
+            ? const Center(
+                child: CircularProgressIndicator(color: Colors.redAccent),
+              )
+            : _error != null
+            ? Center(child: Text(_error!))
+            : TabBarView(children: [_coachPlans(units), _history(units)]),
         floatingActionButton: FloatingActionButton.extended(
           backgroundColor: Colors.redAccent,
-          onPressed: _crearWorkoutEspontaneo,
-          icon: const Icon(Icons.add, color: Colors.white),
-          label: const Text('Entrenamiento Libre', style: TextStyle(color: Colors.white)),
+          foregroundColor: Colors.white,
+          onPressed: () async {
+            await Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const WorkoutComposerScreen()),
+            );
+            await _load();
+          },
+          icon: const Icon(Icons.add),
+          label: const Text('Entrenamiento Libre'),
         ),
       ),
     );

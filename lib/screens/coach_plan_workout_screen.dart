@@ -1,86 +1,91 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:provider/provider.dart';
+import '../services/coach_program_ai_service.dart';
+import '../services/weight_unit_controller.dart';
 
 class CoachPlanWorkoutScreen extends StatefulWidget {
   final String athleteId;
   final String athleteName;
-
   const CoachPlanWorkoutScreen({
     super.key,
     required this.athleteId,
     required this.athleteName,
   });
-
   @override
   State<CoachPlanWorkoutScreen> createState() => _CoachPlanWorkoutScreenState();
 }
 
 class _CoachPlanWorkoutScreenState extends State<CoachPlanWorkoutScreen> {
-  final TextEditingController _promptController = TextEditingController();
-  bool _isGenerating = false;
+  final _promptController = TextEditingController();
+  final _service = CoachProgramAiService();
+  Map<String, dynamic>? _proposal;
+  bool _busy = false;
 
-  Future<void> _generarRutinaIA() async {
-    if (_promptController.text.trim().isEmpty) return;
+  @override
+  void dispose() {
+    _promptController.dispose();
+    super.dispose();
+  }
 
-    setState(() => _isGenerating = true);
+  void _notice(String message) {
+    if (mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
 
+  Future<void> _generate() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (_promptController.text.trim().length < 3 ||
+        _promptController.text.trim().length > 500) {
+      _notice('Describe el objetivo en 3 a 500 caracteres.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _proposal = null;
+    });
     try {
-      // 1. Aquí irá la llamada a tu API de Gemini / IA en el futuro
-      // Simularemos la respuesta de la IA creando un bloque de 3 días
-      await Future.delayed(const Duration(seconds: 2)); 
-
-      final supabase = Supabase.instance.client;
-      final coachId = supabase.auth.currentUser!.id;
-
-      // 2. Insertamos los días como "planned" en la base de datos del atleta
-      final workoutsToInsert = [
-        {
-          'user_id': widget.athleteId,
-          'coach_id': coachId,
-          'status': 'planned',
-          'day_label': 'Día 1: Empuje (Pecho/Tríceps)',
-          'ai_prompt_used': _promptController.text,
-        },
-        {
-          'user_id': widget.athleteId,
-          'coach_id': coachId,
-          'status': 'planned',
-          'day_label': 'Día 2: Tirón (Espalda/Bíceps)',
-          'ai_prompt_used': _promptController.text,
-        },
-        {
-          'user_id': widget.athleteId,
-          'coach_id': coachId,
-          'status': 'planned',
-          'day_label': 'Día 3: Pierna (Fuerza)',
-          'ai_prompt_used': _promptController.text,
-        },
-      ];
-
-      await supabase.from('workouts').insert(workoutsToInsert);
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Bloque asignado con éxito'), backgroundColor: Colors.green),
-        );
-        _promptController.clear();
-        Navigator.pop(context); // Regresa al home del coach
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e'), backgroundColor: Colors.redAccent),
-        );
-      }
+      final result = await _service.suggest(
+        widget.athleteId,
+        _promptController.text,
+      );
+      if (mounted) setState(() => _proposal = result);
+    } catch (error) {
+      debugPrint('Plan coach IA: $error');
+      _notice('No pudimos generar el bloque. Inténtalo de nuevo.');
     } finally {
-      if (mounted) {
-        setState(() => _isGenerating = false);
-      }
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _assign() async {
+    final proposal = _proposal;
+    if (proposal == null) return;
+    setState(() => _busy = true);
+    try {
+      await _service.assign(
+        athleteId: widget.athleteId,
+        instruction: _promptController.text,
+        proposal: proposal,
+      );
+      if (!mounted) return;
+      _notice('Bloque asignado al atleta');
+      Navigator.pop(context, true);
+    } catch (error) {
+      debugPrint('Asignación coach: $error');
+      _notice(
+        'No pudimos asignar el bloque. Revisa tus permisos e inténtalo de nuevo.',
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final units = context.watch<WeightUnitController>();
     return Scaffold(
       backgroundColor: const Color(0xFF333333),
       appBar: AppBar(
@@ -88,57 +93,112 @@ class _CoachPlanWorkoutScreenState extends State<CoachPlanWorkoutScreen> {
         backgroundColor: const Color(0xFF180A0A),
         foregroundColor: Colors.white,
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Asistente de Planificación IA',
-              style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text(
+            'Asistente de Planificación IA',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Describe el objetivo. Se propondrán tres días semanales durante cuatro semanas. Revisa el plan antes de asignarlo.',
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _promptController,
+            maxLines: 4,
+            maxLength: 500,
+            onChanged: (_) {
+              if (_proposal != null) setState(() => _proposal = null);
+            },
+            decoration: const InputDecoration(
+              hintText: 'Ejemplo: mejorar press banca',
+              filled: true,
             ),
-            const SizedBox(height: 8),
-            const Text(
-              'Describe el bloque que deseas generar. Ejemplo: "Rutina de fuerza enfocada en Powerlifting de 4 días a la semana durante 1 mes."',
-              style: TextStyle(color: Colors.white54, fontSize: 14),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: _busy ? null : _generate,
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.redAccent,
+              foregroundColor: Colors.white,
             ),
+            icon: const Icon(Icons.auto_awesome),
+            label: const Text('Generar propuesta'),
+          ),
+          if (_busy)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          if (_proposal != null) ...[
             const SizedBox(height: 20),
-            TextField(
-              controller: _promptController,
-              maxLines: 4,
-              style: const TextStyle(color: Colors.white),
-              decoration: InputDecoration(
-                hintText: 'Escribe tu instrucción para la IA...',
-                hintStyle: const TextStyle(color: Colors.white38),
-                filled: true,
-                fillColor: const Color(0xFF2C2C2C),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide.none,
-                ),
-              ),
+            Text(
+              '${_proposal!['title']}',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
-            const SizedBox(height: 24),
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: ElevatedButton.icon(
-                onPressed: _isGenerating ? null : _generarRutinaIA,
-                icon: _isGenerating 
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                    : const Icon(Icons.auto_awesome, color: Colors.white),
-                label: Text(
-                  _isGenerating ? 'Generando y asignando...' : 'Generar Bloque',
-                  style: const TextStyle(color: Colors.white, fontSize: 16),
+            const Text(
+              'Lunes, miércoles y viernes · 4 semanas · pesos en blanco si no hay marcas realizadas',
+            ),
+            for (final raw in _proposal!['days'] as List)
+              if (raw is Map)
+                Card(
+                  color: const Color(0xFF252525),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          switch (raw['weekday']) {
+                            1 => 'Lunes',
+                            3 => 'Miércoles',
+                            _ => 'Viernes',
+                          },
+                          style: const TextStyle(
+                            color: Colors.redAccent,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text('${raw['focus']}'),
+                        const SizedBox(height: 8),
+                        for (final lift in raw['lifts'] as List)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text('${lift['exercise']}'.toUpperCase()),
+                            subtitle: Text(
+                              '${lift['sets']} × ${lift['reps']} · RPE ${lift['rpe']}',
+                            ),
+                            trailing: Text(
+                              lift['target_weight_kg'] is num
+                                  ? units.format(
+                                      (lift['target_weight_kg'] as num)
+                                          .toDouble(),
+                                    )
+                                  : 'A definir',
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.redAccent,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: _busy ? null : _assign,
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.redAccent,
+                foregroundColor: Colors.white,
               ),
+              child: const Text('Asignar al atleta'),
+            ),
+            TextButton(
+              onPressed: _busy ? null : () => setState(() => _proposal = null),
+              child: const Text('Descartar propuesta'),
             ),
           ],
-        ),
+        ],
       ),
     );
   }

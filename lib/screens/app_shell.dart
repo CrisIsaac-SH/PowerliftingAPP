@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../services/weight_unit_controller.dart';
+import '../services/athlete_avatar_service.dart';
+import '../widgets/athlete_avatar.dart';
 import '../widgets/weight_unit_switch_tile.dart';
 import 'athlete_qr_screen.dart';
 import 'coach_home_screen.dart';
@@ -51,6 +53,66 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   int _index = 0;
+  String _nombre = '';
+  String? _avatarPath;
+  int _avatarRefresh = 0;
+  bool _uploadingAvatar = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargarNombre();
+  }
+
+  Future<void> _cargarNombre() async {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) return;
+
+    try {
+      final data = await Supabase.instance.client
+          .from('profiles')
+          .select('full_name, avatar_path')
+          .eq('id', user.id)
+          .single();
+
+      if (!mounted) return;
+      setState(() {
+        _nombre = data['full_name']?.toString().trim().isNotEmpty == true
+            ? data['full_name'].toString().trim()
+            : 'Atleta';
+        _avatarPath = data['avatar_path']?.toString();
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _nombre = 'Atleta');
+    }
+  }
+
+  Future<void> _chooseAvatar() async {
+    if (_uploadingAvatar) return;
+    setState(() => _uploadingAvatar = true);
+    try {
+      final path = await AthleteAvatarService().chooseAndSave();
+      if (!mounted || path == null) return;
+      setState(() {
+        _avatarPath = path;
+        _avatarRefresh = DateTime.now().millisecondsSinceEpoch;
+      });
+    } catch (error) {
+      debugPrint('Avatar: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No pudimos guardar tu foto. Prueba con una imagen JPG o PNG menor de 2 MB.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _uploadingAvatar = false);
+    }
+  }
 
   Future<void> _signOut() async {
     final units = context.read<WeightUnitController>();
@@ -73,23 +135,46 @@ class _AppShellState extends State<AppShell> {
       backgroundColor: const Color(0xFF2C2C2C),
       child: Column(
         children: [
-          const DrawerHeader(
-            decoration: BoxDecoration(
+          DrawerHeader(
+            decoration: const BoxDecoration(
               color: Color(0xFF180A0A),
               border: Border(
                 bottom: BorderSide(color: Colors.redAccent, width: 2),
               ),
             ),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Perfil de Atleta',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
+            child: Row(
+              children: [
+                InkWell(
+                  onTap: _uploadingAvatar ? null : _chooseAvatar,
+                  child: AthleteAvatar(
+                    path: _avatarPath,
+                    refresh: _avatarRefresh,
+                  ),
                 ),
-              ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _nombre,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const Text(
+                        'Toca tu foto para cambiarla',
+                        style: TextStyle(color: Colors.white70, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
           ListTile(
@@ -236,12 +321,12 @@ class _AppShellState extends State<AppShell> {
             _NewsTab(),
             SettingsScreen(isCoach: true),
           ]
-        : const [
-            HomeScreen(embedded: true),
-            CommunityForumScreen(showNewsTab: false),
-            TrainHubScreen(),
-            _NewsTab(),
-            SettingsScreen(isCoach: false),
+        : [
+            const HomeScreen(embedded: true),
+            const CommunityForumScreen(showNewsTab: false),
+            TrainHubScreen(isActive: _index == 2),
+            const _NewsTab(),
+            const SettingsScreen(isCoach: false),
           ];
 
     return ShellScope(

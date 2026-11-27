@@ -629,25 +629,28 @@ class _RecordSetScreenState extends State<RecordSetScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final title = Row(
                             children: [
                               const Icon(Icons.preview, color: Colors.cyanAccent, size: 20),
                               const SizedBox(width: 8),
-                              Text(
-                                'PREVIEW DEL EJERCICIO - ${_nombreEjercicioMostrado.toUpperCase()}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
-                                  letterSpacing: 1.0,
+                              Expanded(
+                                child: Text(
+                                  'PREVIEW DEL EJERCICIO - ${_nombreEjercicioMostrado.toUpperCase()}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                    letterSpacing: 1.0,
+                                  ),
                                 ),
                               ),
                             ],
-                          ),
-                          Container(
+                          );
+                          final status = Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(
                               color: Colors.cyanAccent.withValues(alpha: 0.15),
@@ -657,8 +660,27 @@ class _RecordSetScreenState extends State<RecordSetScreen> {
                               'Listo para guardar',
                               style: TextStyle(color: Colors.cyanAccent, fontSize: 10, fontWeight: FontWeight.bold),
                             ),
-                          ),
-                        ],
+                          );
+
+                          if (constraints.maxWidth < 330) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                title,
+                                const SizedBox(height: 8),
+                                Align(alignment: Alignment.centerRight, child: status),
+                              ],
+                            );
+                          }
+
+                          return Row(
+                            children: [
+                              Expanded(child: title),
+                              const SizedBox(width: 8),
+                              status,
+                            ],
+                          );
+                        },
                       ),
                       const SizedBox(height: 12),
 

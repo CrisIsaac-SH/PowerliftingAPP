@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../services/athlete_avatar_service.dart';
+import '../widgets/athlete_avatar.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'login_screen.dart';
@@ -16,7 +18,6 @@ import '../widgets/progress_chart_card.dart';
 import '../services/training_service.dart';
 import '../screens/workout.dart';
 
-
 class HomeScreen extends StatefulWidget {
   final bool embedded;
 
@@ -31,8 +32,10 @@ class _HomeScreenState extends State<HomeScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   String _nombre = '';
+  String? _avatarPath;
+  int _avatarRefresh = 0;
   bool _isLoading = true;
-  
+
   bool _isLoadingHistory = true;
   List<dynamic> _historialGeneral = [];
 
@@ -69,13 +72,14 @@ class _HomeScreenState extends State<HomeScreen> {
       if (user != null) {
         final data = await Supabase.instance.client
             .from('profiles')
-            .select('full_name, is_coach')
+            .select('full_name, is_coach, avatar_path')
             .eq('id', user.id)
             .single();
 
         if (mounted) {
           setState(() {
             _nombre = data['full_name'] ?? 'Atleta';
+            _avatarPath = data['avatar_path']?.toString();
             _isLoading = false;
           });
         }
@@ -90,6 +94,29 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _changeAvatar() async {
+    try {
+      final path = await AthleteAvatarService().chooseAndSave();
+      if (mounted && path != null) {
+        setState(() {
+          _avatarPath = path;
+          _avatarRefresh = DateTime.now().millisecondsSinceEpoch;
+        });
+      }
+    } catch (error) {
+      debugPrint('Avatar Home: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No pudimos guardar tu foto. Usa JPG o PNG menor de 2 MB.',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _cargarMarcasPersonales() async {
     try {
       final supabase = Supabase.instance.client;
@@ -98,7 +125,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
       final response = await supabase
           .from('workouts')
-          .select('id, sets(weight, reps, exercises(name))')
+          .select('id, sets(weight, reps, status, exercises(name))')
           .eq('user_id', user.id);
 
       double maxSq = 0;
@@ -108,17 +135,23 @@ class _HomeScreenState extends State<HomeScreen> {
       for (var workout in response) {
         final sets = workout['sets'] as List<dynamic>? ?? [];
         for (var s in sets) {
-          final exerciseName = (s['exercises']?['name'] ?? '').toString().toLowerCase();
+          if (s['status'] != 'completed') continue;
+          final exerciseName = (s['exercises']?['name'] ?? '')
+              .toString()
+              .toLowerCase();
           final weight = double.tryParse(s['weight'].toString()) ?? 0.0;
           final reps = int.tryParse(s['reps'].toString()) ?? 0;
-          
+
           final rmCalculado = PowerliftingUtils.calcular1RM(weight, reps);
 
-          if (exerciseName.contains('squat') || exerciseName.contains('sentadilla')) {
+          if (exerciseName.contains('squat') ||
+              exerciseName.contains('sentadilla')) {
             if (rmCalculado > maxSq) maxSq = rmCalculado;
-          } else if (exerciseName.contains('bench') || exerciseName.contains('banca')) {
+          } else if (exerciseName.contains('bench') ||
+              exerciseName.contains('banca')) {
             if (rmCalculado > maxBp) maxBp = rmCalculado;
-          } else if (exerciseName.contains('deadlift') || exerciseName.contains('muerto')) {
+          } else if (exerciseName.contains('deadlift') ||
+              exerciseName.contains('muerto')) {
             if (rmCalculado > maxDl) maxDl = rmCalculado;
           }
         }
@@ -139,13 +172,15 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _obtenerHistorialGeneral() async {
     if (!mounted) return;
     setState(() => _isLoadingHistory = true);
-    
+
     try {
       final user = Supabase.instance.client.auth.currentUser;
       if (user != null) {
         final data = await Supabase.instance.client
             .from('sets')
-            .select('workout_id, weight, reps, rpe, exercises(name), workouts!inner(user_id, date)')
+            .select(
+              'workout_id, weight, reps, rpe, exercises(name), workouts!inner(user_id, date)',
+            )
             .eq('workouts.user_id', user.id)
             .order('created_at', ascending: false)
             .limit(10);
@@ -170,7 +205,11 @@ class _HomeScreenState extends State<HomeScreen> {
     final start = TrainingService.mondayOf(DateTime.now());
     final end = start.add(const Duration(days: 6));
     try {
-      final workouts = await service.workoutsBetween(userId: userId, start: start, end: end);
+      final workouts = await service.workoutsBetween(
+        userId: userId,
+        start: start,
+        end: end,
+      );
       var sesiones = 0;
       var volumen = 0.0;
       final mejor = <String, double>{};
@@ -178,7 +217,9 @@ class _HomeScreenState extends State<HomeScreen> {
         if (workout['status'] == 'completed') sesiones++;
         for (final set in List<dynamic>.from(workout['sets'] ?? [])) {
           if (set['status'] != null && set['status'] != 'completed') continue;
-          final key = TrainingService.liftKey((set['exercises']?['name'] ?? '').toString());
+          final key = TrainingService.liftKey(
+            (set['exercises']?['name'] ?? '').toString(),
+          );
           final weight = double.tryParse(set['weight'].toString()) ?? 0;
           final reps = int.tryParse(set['reps'].toString()) ?? 0;
           volumen += weight * reps;
@@ -195,7 +236,9 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       final metas = <String, double>{};
       for (final lift in List<dynamic>.from(goal?['weekly_lift_goals'] ?? [])) {
-        final key = TrainingService.liftKey((lift['exercises']?['name'] ?? '').toString());
+        final key = TrainingService.liftKey(
+          (lift['exercises']?['name'] ?? '').toString(),
+        );
         final weight = (lift['target_weight_kg'] as num?)?.toDouble() ?? 0;
         if (key != null && weight > 0) metas[key] = weight;
       }
@@ -231,24 +274,46 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('ESTA SEMANA', style: TextStyle(color: Colors.white54, letterSpacing: 1.1)),
+          const Text(
+            'ESTA SEMANA',
+            style: TextStyle(color: Colors.white54, letterSpacing: 1.1),
+          ),
           const SizedBox(height: 12),
           Text(
             _metaSesiones == null
                 ? '$_sesionesSemana entrenamientos'
                 : '$_sesionesSemana / $_metaSesiones entrenamientos',
-            style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
           ),
           const SizedBox(height: 6),
-          Text('Volumen ${units.format(_volumenSemana)}', style: const TextStyle(color: Colors.white70)),
+          Text(
+            'Volumen ${units.format(_volumenSemana)}',
+            style: const TextStyle(color: Colors.white70),
+          ),
           const SizedBox(height: 10),
-          Text('Squat ${peso('squat')}', style: const TextStyle(color: Colors.white70)),
-          Text('Bench ${peso('bench')}', style: const TextStyle(color: Colors.white70)),
-          Text('Deadlift ${peso('deadlift')}', style: const TextStyle(color: Colors.white70)),
+          Text(
+            'Squat ${peso('squat')}',
+            style: const TextStyle(color: Colors.white70),
+          ),
+          Text(
+            'Bench ${peso('bench')}',
+            style: const TextStyle(color: Colors.white70),
+          ),
+          Text(
+            'Deadlift ${peso('deadlift')}',
+            style: const TextStyle(color: Colors.white70),
+          ),
           if (_metaSesiones == null)
             const Padding(
               padding: EdgeInsets.only(top: 8),
-              child: Text('Sin objetivo guardado para esta semana.', style: TextStyle(color: Colors.white38, fontSize: 12)),
+              child: Text(
+                'Sin objetivo guardado para esta semana.',
+                style: TextStyle(color: Colors.white38, fontSize: 12),
+              ),
             ),
         ],
       ),
@@ -264,14 +329,18 @@ class _HomeScreenState extends State<HomeScreen> {
           DrawerHeader(
             decoration: const BoxDecoration(
               color: Color(0xFF180A0A),
-              border: Border(bottom: BorderSide(color: Colors.redAccent, width: 2)),
+              border: Border(
+                bottom: BorderSide(color: Colors.redAccent, width: 2),
+              ),
             ),
             child: Row(
               children: [
-                const CircleAvatar(
-                  backgroundColor: Colors.redAccent,
-                  radius: 30,
-                  child: Icon(Icons.person, size: 35, color: Colors.white),
+                InkWell(
+                  onTap: _changeAvatar,
+                  child: AthleteAvatar(
+                    path: _avatarPath,
+                    refresh: _avatarRefresh,
+                  ),
                 ),
                 const SizedBox(width: 15),
                 Expanded(
@@ -281,14 +350,17 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       Text(
                         _nombre,
-                        style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(height: 5),
                       const Text(
-                        'Perfil de Atleta',
-                        style: TextStyle(color: Colors.white54, fontSize: 13),
+                        'Toca tu foto para cambiarla',
+                        style: TextStyle(color: Colors.white70, fontSize: 11),
                       ),
                     ],
                   ),
@@ -298,41 +370,59 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           ListTile(
             leading: const Icon(Icons.qr_code_2, color: Colors.white),
-            title: const Text('Mi código QR', style: TextStyle(color: Colors.white, fontSize: 16)),
+            title: const Text(
+              'Mi código QR',
+              style: TextStyle(color: Colors.white, fontSize: 16),
+            ),
             onTap: () {
               Navigator.pop(context); // Cierra el Drawer
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (context) => const AthleteQrScreen()),
+                MaterialPageRoute(
+                  builder: (context) => const AthleteQrScreen(),
+                ),
               );
             },
           ),
           ListTile(
             leading: const Icon(Icons.forum_outlined, color: Colors.white),
-            title: const Text('Comunidad y Noticias', style: TextStyle(color: Colors.white, fontSize: 16)),
+            title: const Text(
+              'Comunidad y Noticias',
+              style: TextStyle(color: Colors.white, fontSize: 16),
+            ),
             onTap: () {
               Navigator.pop(context);
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (context) => const CommunityForumScreen()),
+                MaterialPageRoute(
+                  builder: (context) => const CommunityForumScreen(),
+                ),
               );
             },
           ),
           ListTile(
             leading: const Icon(Icons.military_tech, color: Colors.white),
-            title: const Text('Ranking Global', style: TextStyle(color: Colors.white, fontSize: 16)),
+            title: const Text(
+              'Ranking Global',
+              style: TextStyle(color: Colors.white, fontSize: 16),
+            ),
             onTap: () {
               Navigator.pop(context);
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (context) => const LeaderboardScreen()),
+                MaterialPageRoute(
+                  builder: (context) => const LeaderboardScreen(),
+                ),
               );
             },
           ),
 
           ListTile(
             leading: const Icon(Icons.fitness_center, color: Colors.white),
-            title: const Text('Mis Entrenamientos', style: TextStyle(color: Colors.white, fontSize: 16)),
+            title: const Text(
+              'Mis Entrenamientos',
+              style: TextStyle(color: Colors.white, fontSize: 16),
+            ),
             onTap: () {
               Navigator.pop(context);
               Navigator.push(
@@ -342,9 +432,6 @@ class _HomeScreenState extends State<HomeScreen> {
             },
           ),
 
-          
-          
-
           const Divider(color: Colors.white12, height: 1),
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
@@ -352,7 +439,11 @@ class _HomeScreenState extends State<HomeScreen> {
               alignment: Alignment.centerLeft,
               child: Text(
                 'CONFIGURACIÓN',
-                style: TextStyle(color: Colors.white38, fontSize: 12, letterSpacing: 1.2),
+                style: TextStyle(
+                  color: Colors.white38,
+                  fontSize: 12,
+                  letterSpacing: 1.2,
+                ),
               ),
             ),
           ),
@@ -362,7 +453,10 @@ class _HomeScreenState extends State<HomeScreen> {
           const Divider(color: Colors.white12, height: 1),
           ListTile(
             leading: const Icon(Icons.logout, color: Colors.redAccent),
-            title: const Text('Cerrar sesión', style: TextStyle(color: Colors.redAccent, fontSize: 16)),
+            title: const Text(
+              'Cerrar sesión',
+              style: TextStyle(color: Colors.redAccent, fontSize: 16),
+            ),
             onTap: () async {
               final units = context.read<WeightUnitController>();
               await Supabase.instance.client.auth.signOut();
@@ -392,7 +486,9 @@ class _HomeScreenState extends State<HomeScreen> {
       backgroundColor: backgroundColor,
       drawer: widget.embedded ? null : _buildDrawer(),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: Colors.redAccent))
+          ? const Center(
+              child: CircularProgressIndicator(color: Colors.redAccent),
+            )
           : Column(
               children: [
                 Stack(
@@ -405,9 +501,13 @@ class _HomeScreenState extends State<HomeScreen> {
                         height: 180,
                         width: double.infinity,
                         color: darkAccentColor,
-                        padding: const EdgeInsets.only(top: 60, left: 20, right: 20),
+                        padding: const EdgeInsets.only(
+                          top: 60,
+                          left: 20,
+                          right: 20,
+                        ),
                         child: Text(
-                          'Bienvenido,\n"$_nombre"',
+                          'Bienvenid@\n"$_nombre"',
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             fontSize: 18,
@@ -422,7 +522,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       top: 40,
                       left: 10,
                       child: IconButton(
-                        icon: const Icon(Icons.menu, color: Colors.white, size: 28),
+                        icon: const Icon(
+                          Icons.menu,
+                          color: Colors.white,
+                          size: 28,
+                        ),
                         tooltip: 'Abrir menú',
                         onPressed: () {
                           if (widget.embedded) {
@@ -436,11 +540,17 @@ class _HomeScreenState extends State<HomeScreen> {
                     Positioned(
                       bottom: -15,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 15,
+                          vertical: 8,
+                        ),
                         decoration: BoxDecoration(
                           color: Colors.black,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.redAccent.withOpacity(0.5), width: 2), // Un toque de rojo
+                          border: Border.all(
+                            color: Colors.redAccent.withOpacity(0.5),
+                            width: 2,
+                          ), // Un toque de rojo
                         ),
                         child: Text(
                           'Total SBD: ${units.format(total)}',
@@ -459,7 +569,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 50),
 
                 Expanded(
-                  flex: 3, 
+                  flex: 3,
                   child: RefreshIndicator(
                     onRefresh: _inicializarDatos,
                     child: ListView(
@@ -474,12 +584,17 @@ class _HomeScreenState extends State<HomeScreen> {
                             style: ElevatedButton.styleFrom(
                               backgroundColor: Colors.redAccent,
                               foregroundColor: Colors.white,
-                              textStyle: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                              textStyle: const TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                             onPressed: () {
                               Navigator.push(
                                 context,
-                                MaterialPageRoute(builder: (context) => const TrainHubScreen()),
+                                MaterialPageRoute(
+                                  builder: (context) => const TrainHubScreen(),
+                                ),
                               ).then((_) => _inicializarDatos());
                             },
                             child: const Text('¡Entrenar!'),
@@ -487,7 +602,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         const SizedBox(height: 16),
                         ProgressChartCard(
-                          userId: Supabase.instance.client.auth.currentUser?.id ?? '',
+                          userId:
+                              Supabase.instance.client.auth.currentUser?.id ??
+                              '',
                           height: 220,
                         ),
                       ],
@@ -496,13 +613,19 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
 
                 Expanded(
-                  flex: 2, 
+                  flex: 2,
                   child: Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.only(top: 20, left: 24, right: 24),
+                    padding: const EdgeInsets.only(
+                      top: 20,
+                      left: 24,
+                      right: 24,
+                    ),
                     decoration: const BoxDecoration(
                       color: darkAccentColor,
-                      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(24),
+                      ),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -522,13 +645,22 @@ class _HomeScreenState extends State<HomeScreen> {
                               onPressed: () {
                                 Navigator.push(
                                   context,
-                                  MaterialPageRoute(builder: (context) => const HistoryScreen()),
+                                  MaterialPageRoute(
+                                    builder: (context) => const HistoryScreen(),
+                                  ),
                                 );
                               },
-                              icon: const Icon(Icons.show_chart, color: Colors.redAccent, size: 18),
+                              icon: const Icon(
+                                Icons.show_chart,
+                                color: Colors.redAccent,
+                                size: 18,
+                              ),
                               label: const Text(
                                 'Ver todo',
-                                style: TextStyle(color: Colors.redAccent, fontSize: 13),
+                                style: TextStyle(
+                                  color: Colors.redAccent,
+                                  fontSize: 13,
+                                ),
                               ),
                               style: TextButton.styleFrom(
                                 padding: EdgeInsets.zero,
@@ -541,59 +673,85 @@ class _HomeScreenState extends State<HomeScreen> {
                         const SizedBox(height: 5),
                         Expanded(
                           child: _isLoadingHistory
-                              ? const Center(child: CircularProgressIndicator(color: Colors.redAccent))
+                              ? const Center(
+                                  child: CircularProgressIndicator(
+                                    color: Colors.redAccent,
+                                  ),
+                                )
                               : _historialGeneral.isEmpty
-                                  ? const Center(child: Text('Sin levantamientos recientes.', style: TextStyle(color: Colors.white54)))
-                                  : ListView.builder(
-                                      padding: EdgeInsets.zero,
-                                      itemCount: _historialGeneral.length,
-                                      itemBuilder: (context, index) {
-                                        final set = _historialGeneral[index];
-                                        final exerciseName = set['exercises']?['name'] ?? 'Ejercicio';
-                                        
-                                        return InkWell(
-                                          onTap: () async {
-                                            await Navigator.push(
-                                              context,
-                                              MaterialPageRoute(
-                                                builder: (context) => WorkoutDetailScreen(
+                              ? const Center(
+                                  child: Text(
+                                    'Sin levantamientos recientes.',
+                                    style: TextStyle(color: Colors.white54),
+                                  ),
+                                )
+                              : ListView.builder(
+                                  padding: EdgeInsets.zero,
+                                  itemCount: _historialGeneral.length,
+                                  itemBuilder: (context, index) {
+                                    final set = _historialGeneral[index];
+                                    final exerciseName =
+                                        set['exercises']?['name'] ??
+                                        'Ejercicio';
+
+                                    return InkWell(
+                                      onTap: () async {
+                                        await Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (context) =>
+                                                WorkoutDetailScreen(
                                                   workoutId: set['workout_id'],
-                                                  date: set['workouts']?['date'] ?? '',
+                                                  date:
+                                                      set['workouts']?['date'] ??
+                                                      '',
                                                 ),
-                                              ),
-                                            );
-                                            _obtenerHistorialGeneral();
-                                            _cargarMarcasPersonales();
-                                          },
-                                          child: Padding(
-                                            padding: const EdgeInsets.symmetric(vertical: 8.0),
-                                            child: Row(
-                                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                              children: [
-                                                Expanded(
-                                                  child: Text(
-                                                    exerciseName,
-                                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                                                    overflow: TextOverflow.ellipsis,
-                                                  ),
-                                                ),
-                                                const SizedBox(width: 8),
-                                                Flexible(
-                                                  child: Text(
-                                                    '${units.formatStored(set['weight'])} x ${set['reps']} ${set['rpe'] != null ? '@ RPE ${set['rpe']}' : ''}',
-                                                    style: const TextStyle(color: Colors.white70),
-                                                    overflow: TextOverflow.ellipsis,
-                                                    textAlign: TextAlign.right,
-                                                  ),
-                                                ),
-                                                const SizedBox(width: 8),
-                                                const Icon(Icons.chevron_right, color: Colors.white38, size: 18),
-                                              ],
-                                            ),
                                           ),
                                         );
+                                        _obtenerHistorialGeneral();
+                                        _cargarMarcasPersonales();
                                       },
-                                    ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 8.0,
+                                        ),
+                                        child: Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                exerciseName,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Flexible(
+                                              child: Text(
+                                                '${units.formatStored(set['weight'])} x ${set['reps']} ${set['rpe'] != null ? '@ RPE ${set['rpe']}' : ''}',
+                                                style: const TextStyle(
+                                                  color: Colors.white70,
+                                                ),
+                                                overflow: TextOverflow.ellipsis,
+                                                textAlign: TextAlign.right,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            const Icon(
+                                              Icons.chevron_right,
+                                              color: Colors.white38,
+                                              size: 18,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
                         ),
                       ],
                     ),
