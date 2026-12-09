@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../boxing/screens/boxing_setup_screen.dart';
 import '../services/weight_unit_controller.dart';
 import '../services/athlete_avatar_service.dart';
 import '../widgets/athlete_avatar.dart';
@@ -208,6 +209,18 @@ class _AppShellState extends State<AppShell> {
               style: TextStyle(color: Colors.white),
             ),
             onTap: () => _push(const WorkoutScreen()),
+          ),
+          ListTile(
+            leading: const Icon(Icons.sports_mma, color: Colors.white),
+            title: const Text(
+              'Boxeo — Beta',
+              style: TextStyle(color: Colors.white),
+            ),
+            subtitle: const Text(
+              'Experimental',
+              style: TextStyle(color: Colors.white38, fontSize: 11),
+            ),
+            onTap: () => _push(const BoxingSetupScreen()),
           ),
           const Divider(color: Colors.white12),
           const Padding(
