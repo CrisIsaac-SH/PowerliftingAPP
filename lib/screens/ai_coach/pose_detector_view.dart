@@ -717,24 +717,27 @@ class _PoseDetectorViewState extends State<PoseDetectorView> {
               ),
               const SizedBox(height: 16),
               
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
                       const Icon(Icons.analytics, color: Colors.cyanAccent, size: 24),
                       const SizedBox(width: 8),
-                      Text(
-                        'PREVIEW DEL EJERCICIO: ${widget.exercise}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.1,
+                      Expanded(
+                        child: Text(
+                          'PREVIEW DEL EJERCICIO: ${widget.exercise}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1.1,
+                          ),
                         ),
                       ),
                     ],
                   ),
+                  const SizedBox(height: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(

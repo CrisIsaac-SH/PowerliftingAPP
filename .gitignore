@@ -53,3 +53,4 @@ s3.env.json
 !s3.env.example.json
 /app.env.json
 /supabase/.temp/
+/supabase/migrations/
