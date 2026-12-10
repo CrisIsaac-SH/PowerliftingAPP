@@ -5,9 +5,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../boxing/screens/boxing_setup_screen.dart';
 import '../services/weight_unit_controller.dart';
 import '../services/athlete_avatar_service.dart';
+import '../services/athlete_tutorial_service.dart';
 import '../widgets/athlete_avatar.dart';
 import '../widgets/weight_unit_switch_tile.dart';
 import 'athlete_qr_screen.dart';
+import 'athlete_tutorial_screen.dart';
 import 'coach_home_screen.dart';
 import 'coach_train_screen.dart';
 import 'community_forum_screen.dart';
@@ -58,11 +60,46 @@ class _AppShellState extends State<AppShell> {
   String? _avatarPath;
   int _avatarRefresh = 0;
   bool _uploadingAvatar = false;
+  bool _tutorialCheckStarted = false;
+  bool _tutorialVisible = false;
 
   @override
   void initState() {
     super.initState();
     _cargarNombre();
+    if (!widget.isCoach) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkTutorial());
+    }
+  }
+
+  Future<void> _checkTutorial() async {
+    if (_tutorialCheckStarted || widget.isCoach) return;
+    _tutorialCheckStarted = true;
+    try {
+      final shouldShow = await AthleteTutorialService()
+          .shouldShowForCurrentUser();
+      if (shouldShow && mounted) await _openTutorial();
+    } catch (error) {
+      // Un error de red o una columna aún no desplegada no bloquea la app.
+      debugPrint('Tutorial de atleta no disponible: $error');
+    }
+  }
+
+  Future<void> _openTutorial() async {
+    if (_tutorialVisible || !mounted || widget.isCoach) return;
+    _tutorialVisible = true;
+    try {
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => AthleteTutorialScreen(
+            onComplete: AthleteTutorialService().markCompleted,
+          ),
+        ),
+      );
+    } finally {
+      _tutorialVisible = false;
+    }
   }
 
   Future<void> _cargarNombre() async {
@@ -339,7 +376,7 @@ class _AppShellState extends State<AppShell> {
             const CommunityForumScreen(showNewsTab: false),
             TrainHubScreen(isActive: _index == 2),
             const _NewsTab(),
-            const SettingsScreen(isCoach: false),
+            SettingsScreen(isCoach: false, onReplayTutorial: _openTutorial),
           ];
 
     return ShellScope(
@@ -351,7 +388,7 @@ class _AppShellState extends State<AppShell> {
         body: IndexedStack(index: _index, children: pages),
         bottomNavigationBar: NavigationBar(
           backgroundColor: const Color(0xFF180A0A),
-          indicatorColor: Colors.redAccent.withOpacity(0.25),
+          indicatorColor: Colors.redAccent.withAlpha(64),
           selectedIndex: _index,
           labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
           onDestinationSelected: (index) => setState(() => _index = index),

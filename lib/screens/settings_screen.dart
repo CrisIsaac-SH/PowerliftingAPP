@@ -13,8 +13,13 @@ import 'scan_athlete_qr_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   final bool isCoach;
+  final Future<void> Function()? onReplayTutorial;
 
-  const SettingsScreen({super.key, required this.isCoach});
+  const SettingsScreen({
+    super.key,
+    required this.isCoach,
+    this.onReplayTutorial,
+  });
 
   Future<void> _signOut(BuildContext context) async {
     final units = context.read<WeightUnitController>();
@@ -73,7 +78,10 @@ class SettingsScreen extends StatelessWidget {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.emoji_events_outlined, color: Colors.white),
+              leading: const Icon(
+                Icons.emoji_events_outlined,
+                color: Colors.white,
+              ),
               title: const Text(
                 'Competencias',
                 style: TextStyle(color: Colors.white),
@@ -103,6 +111,21 @@ class SettingsScreen extends StatelessWidget {
                   ),
                 );
               },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.school_outlined,
+                color: Colors.redAccent,
+              ),
+              title: const Text(
+                'Ver tutorial de nuevo',
+                style: TextStyle(color: Colors.white),
+              ),
+              subtitle: const Text(
+                'Repasa las funciones principales de la app',
+                style: TextStyle(color: Colors.white54),
+              ),
+              onTap: onReplayTutorial,
             ),
           ],
           ListTile(
